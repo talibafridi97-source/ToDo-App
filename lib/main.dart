@@ -1,32 +1,43 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
-import 'package:provider/provider.dart'; // ✅ Step 1: Import provider package
-import 'Add_Task_Page/Add_task_page.dart';
-import 'Complete_and_incomplete_tasks/Complete_and_Incomplete_tasks.dart';
+import 'package:provider/provider.dart';
 import 'Provider/task_Provider.dart';
-import 'Setting_Screen/Setting_Screen.dart';
-import 'Splash_Screen/Splash_Screen.dart';
-import 'Task_Details_Screen/Tasks_Details_Screen.dart';
-import 'Task_List_Screen/Tast_List_Screen.dart';
+import 'Splash_Screen1/Splash_Screen1.dart';
+import 'firebase_options.dart';
+import 'Services/notification_service.dart'; // ✅ Import notification service
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // ✅ Initialize Firebase
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // ✅ Initialize Notifications
+  await NotificationService.init();
+
   runApp(
     ChangeNotifierProvider(
-      create: (context) => TaskProvider(),
+      create: (context) => TaskProvider()..fetchTasks(),
       child: const MyApp(),
     ),
   );
 }
-class MyApp extends StatefulWidget {
+
+class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   @override
-  State<MyApp> createState() => _MyAppState();
-}
-
-class _MyAppState extends State<MyApp> {
-  @override
   Widget build(BuildContext context) {
-    return MaterialApp(debugShowCheckedModeBanner: false,
-      home: TastListScreen(),);
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: 'Do It ToDo',
+      theme: ThemeData(
+        useMaterial3: true,
+        primarySwatch: Colors.blue,
+      ),
+      home: const SplashScreen1(),
+    );
   }
 }

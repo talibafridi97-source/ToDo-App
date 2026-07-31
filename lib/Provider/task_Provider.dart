@@ -1,69 +1,161 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import '../Services/notification_service.dart';
 
 class TaskProvider with ChangeNotifier {
-  // Main list jahan data save hota hai
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  final FirebaseAuth _auth = FirebaseAuth.instance;
+
   List<Map<String, dynamic>> _allTasks = [];
 
-  // 1. Saari tasks ko filter aur sort karke dikhayega
+  String? get _uid => _auth.currentUser?.uid;
+
   List<Map<String, dynamic>> get allTasks {
     List<Map<String, dynamic>> tasks = List.from(_allTasks);
-    // Sorting Logic: Jo pinned hai wo pehle (0 pehle aata hai 1 se)
     tasks.sort((a, b) {
-      int aPinned = (a['isPinned'] ?? false) ? 0 : 1;
-      int bPinned = (b['isPinned'] ?? false) ? 0 : 1;
-      return aPinned.compareTo(bPinned);
+      bool aPinned = a['isPinned'] ?? false;
+      bool bPinned = b['isPinned'] ?? false;
+      if (aPinned && !bPinned) return -1;
+      if (!aPinned && bPinned) return 1;
+      return 0;
     });
     return tasks;
   }
 
-  // 2. Incomplete tasks mein bhi Pinned top par honge
-  List<Map<String, dynamic>> get incompleteTasks {
-    List<Map<String, dynamic>> tasks = _allTasks.where((task) => task['isDone'] == false).toList();
-    tasks.sort((a, b) {
-      int aPinned = (a['isPinned'] ?? false) ? 0 : 1;
-      int bPinned = (b['isPinned'] ?? false) ? 0 : 1;
-      return aPinned.compareTo(bPinned);
-    });
-    return tasks;
-  }
+  List<Map<String, dynamic>> get incompleteTasks => allTasks.where((task) => task['isDone'] == false).toList();
+  List<Map<String, dynamic>> get completedTasks => _allTasks.where((task) => task['isDone'] == true).toList();
 
-  // 3. Completed tasks filter
-  List<Map<String, dynamic>> get completedTasks =>
-      _allTasks.where((task) => task['isDone'] == true).toList();
+  Future<void> fetchTasks() async {
+    final currentUid = _uid;
+    if (currentUid == null) return;
 
-  // --- FUNCTIONS ---
+    try {
+      final snapshot = await _firestore
+          .collection('users')
+          .doc(currentUid)
+          .collection('tasks')
+          .orderBy('createdAt', descending: true)
+          .get();
 
-  // 4. Naya task add karne ke liye
-  void addTask(Map<String, dynamic> newTask) {
-    if (!newTask.containsKey('isDone')) newTask['isDone'] = false;
-    if (!newTask.containsKey('isPinned')) newTask['isPinned'] = false;
+      _allTasks = snapshot.docs.map((doc) {
+        final data = doc.data();
+        return {
+          ...data,
+          'id': doc.id,
+        };
+      }).toList();
 
-    _allTasks.add(newTask);
-    notifyListeners();
-  }
-
-  // 5. Delete Task
-  void deleteTaskByTitle(String title) {
-    _allTasks.removeWhere((task) => task['title'] == title);
-    notifyListeners();
-  }
-
-  // 6. Pin/Unpin logic
-  void togglePinStatus(String title) {
-    final index = _allTasks.indexWhere((task) => task['title'] == title);
-    if (index != -1) {
-      bool currentStatus = _allTasks[index]['isPinned'] ?? false;
-      _allTasks[index]['isPinned'] = !currentStatus;
       notifyListeners();
+    } catch (e) {
+      debugPrint("Error fetching tasks: $e");
     }
   }
 
-  // 7. Done/Undone logic
-  void toggleStatusByTitle(String title) {
-    final index = _allTasks.indexWhere((task) => task['title'] == title);
-    if (index != -1) {
-      _allTasks[index]['isDone'] = !(_allTasks[index]['isDone'] ?? false);
+  Future<String?> addTask(Map<String, dynamic> newTask) async {
+    final currentUid = _uid;
+    if (currentUid == null) return null;
+
+    try {
+      final taskToUpload = {
+        'title': newTask['title'] ?? 'Untitled',
+        'description': newTask['description'] ?? '',
+        'time': newTask['time'] ?? '',
+        'date': newTask['date'] ?? '',
+        'isDone': false,
+        'isPinned': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+
+      final docRef = await _firestore
+          .collection('users')
+          .doc(currentUid)
+          .collection('tasks')
+          .add(taskToUpload);
+
+      final localTask = {
+        ...taskToUpload,
+        'id': docRef.id,
+        'createdAt': Timestamp.now(),
+      };
+      
+      _allTasks.insert(0, localTask);
       notifyListeners();
+      return docRef.id;
+    } catch (e) {
+      debugPrint("Firestore Error adding task: $e");
+      return null;
+    }
+  }
+
+  Future<bool> deleteTaskById(String id) async {
+    final currentUid = _uid;
+    if (currentUid == null) return false;
+
+    try {
+      await _firestore.collection('users').doc(currentUid).collection('tasks').doc(id).delete();
+      
+      // ✅ Cancel notification when task is deleted
+      NotificationService.cancelNotification(id.hashCode.abs());
+      
+      _allTasks.removeWhere((task) => task['id'] == id);
+      notifyListeners();
+      return true;
+    } catch (e) {
+      debugPrint("Error deleting task: $e");
+      return false;
+    }
+  }
+
+  Future<bool> updateTask(String id, String newTitle, String newDescription, String newDate, String newTime) async {
+    final currentUid = _uid;
+    if (currentUid == null) return false;
+
+    try {
+      await _firestore.collection('users').doc(currentUid).collection('tasks').doc(id).update({
+        'title': newTitle,
+        'description': newDescription,
+        'date': newDate,
+        'time': newTime,
+      });
+
+      final index = _allTasks.indexWhere((task) => task['id'] == id);
+      if (index != -1) {
+        _allTasks[index]['title'] = newTitle;
+        _allTasks[index]['description'] = newDescription;
+        _allTasks[index]['date'] = newDate;
+        _allTasks[index]['time'] = newTime;
+        notifyListeners();
+      }
+      return true;
+    } catch (e) {
+      debugPrint("Error updating task: $e");
+      return false;
+    }
+  }
+
+  Future<void> togglePinStatus(String id, bool currentStatus) async => _updateField(id, 'isPinned', !currentStatus);
+  
+  Future<void> toggleStatusByTitle(String id, bool currentStatus) async {
+    await _updateField(id, 'isDone', !currentStatus);
+    // ✅ If task is marked as done, cancel the notification
+    if (!currentStatus == true) {
+      NotificationService.cancelNotification(id.hashCode.abs());
+    }
+  }
+
+  Future<void> _updateField(String id, String field, dynamic value) async {
+    final currentUid = _uid;
+    if (currentUid == null) return;
+    try {
+      await _firestore.collection('users').doc(currentUid).collection('tasks').doc(id).update({field: value});
+      final index = _allTasks.indexWhere((task) => task['id'] == id);
+      if (index != -1) {
+        _allTasks[index][field] = value;
+        notifyListeners();
+      }
+    } catch (e) {
+      debugPrint("Error updating field $field: $e");
     }
   }
 }
