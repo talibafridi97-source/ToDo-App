@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "575698371450",
+    "project_id": "toodooapp-d4ccb",
+    "storage_bucket": "toodooapp-d4ccb.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:575698371450:android:3bfe4947200e4249c44cc3",
+        "android_client_info": {
+          "package_name": "com.example.toodoo_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA7-XsB12s4LunxDffBPzF00AKkazBSfWE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
